@@ -17,7 +17,9 @@ import { getSetting, setSetting } from "./db";
 import { decryptKey, encryptKey } from "./_core/claude";
 
 const IDENTITY = "https://identity.filevine.com/connect/token";
-const API = "https://api.filevineapp.com";
+// The gateway host that takes identity.filevine.com bearer tokens. api.filevine.io is the
+// legacy API: it ignores the bearer token and asks for x-fv-sessionid headers instead.
+const API = (process.env.FILEVINE_API_BASE?.trim() || "https://api.filevineapp.com").replace(/\/+$/, "");
 const SCOPE = "fv.api.gateway.access tenant filevine.v2.api.* openid email fv.auth.tenant.read";
 
 const SECRETS = {
@@ -187,8 +189,12 @@ export async function testFilevine(): Promise<
 > {
   try {
     const token = await signIn();
+    const [savedOrg, savedUser] = await Promise.all([readPlain("orgId"), readPlain("userId")]);
+    const headers: Record<string, string> = { Authorization: `Bearer ${token}`, Accept: "application/json" };
+    if (savedOrg) headers["x-fv-orgid"] = savedOrg;
+    if (savedUser) headers["x-fv-userid"] = savedUser;
     const r = await axios.post(`${API}/fv-app/v2/utils/GetUserOrgsWithToken`, {}, {
-      timeout: 20_000, headers: { Authorization: `Bearer ${token}`, Accept: "application/json" },
+      timeout: 20_000, headers,
     }).catch((e) => { throw new Error(`Signed in, but the API refused — ${reason(e)}.`); });
     const body = r.data ?? {};
     const userId = body.user?.userId?.native != null ? String(body.user.userId.native) : null;

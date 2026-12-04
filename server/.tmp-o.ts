@@ -1,0 +1,11 @@
+import "dotenv/config";
+import { getFlfReconciliation } from "./flfAudit";
+const r = (await getFlfReconciliation({ month: "2026-10" }))!;
+console.log("TOTALS", JSON.stringify(r.totals));
+console.log("\n## MISSING IN LD");
+for (const x of r.missingInLd) console.log([x.name, x.day, x.sheetSource || "(blank)", x.channel, x.kind].join(" | "));
+console.log("\n## MISSING FROM SHEET");
+for (const x of r.missingFromSheet) console.log([x.name, x.day, x.channel, x.source, x.rep ?? "", x.outcome].join(" | "));
+console.log("\n## DIFFERS");
+for (const x of r.differs) console.log([x.name, x.sheetDay, x.notSignedInLd ? "NOT SIGNED" : x.ldDay, x.dateDiffers ? "D" : "", x.sheetChannel, x.ldChannel, x.channelDiffers ? "C" : "", x.ldStatus].join(" | "));
+process.exit(0);
