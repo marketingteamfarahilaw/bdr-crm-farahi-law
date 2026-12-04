@@ -17,7 +17,7 @@ import { getSetting, setSetting } from "./db";
 import { decryptKey, encryptKey } from "./_core/claude";
 
 const IDENTITY = "https://identity.filevine.com/connect/token";
-const API = "https://api.filevine.io";
+const API = "https://api.filevineapp.com";
 const SCOPE = "fv.api.gateway.access tenant filevine.v2.api.* openid email fv.auth.tenant.read";
 
 const SECRETS = {
@@ -147,10 +147,29 @@ export async function filevineConfigured() {
  */
 export async function filevineReader() {
   const token = await signIn();
-  const [orgId, userId] = await Promise.all([readPlain("orgId"), readPlain("userId")]);
+  let [orgId, userId] = await Promise.all([readPlain("orgId"), readPlain("userId")]);
+  if (!orgId || !userId) {
+    // Filevine's v2 API refuses every call without BOTH x-fv-orgid and x-fv-userid,
+    // so look up whatever isn't saved from the token itself and remember it.
+    const who = await axios.post(`${API}/fv-app/v2/utils/GetUserOrgsWithToken`, {}, {
+      timeout: 20_000, headers: { Authorization: `Bearer ${token}`, Accept: "application/json" },
+    }).catch((e) => { throw new Error(`Couldn't look up the Filevine user and org - ${reason(e)}.`); });
+    const body: any = who.data ?? {};
+    const orgs: string[] = Array.isArray(body.orgs) ? body.orgs.map((o: any) => String(o.orgId)) : [];
+    if (!userId && body.user?.userId?.native != null) {
+      userId = String(body.user.userId.native);
+      await setSetting("filevine_user_id", userId);
+    }
+    if (!orgId && orgs.length === 1) {
+      orgId = orgs[0];
+      await setSetting("filevine_org_id", orgId);
+    }
+  }
   if (!orgId) throw new Error("No Filevine org id is saved.");
-  const headers: Record<string, string> = { Authorization: `Bearer ${token}`, Accept: "application/json", "x-fv-orgid": orgId };
-  if (userId) headers["x-fv-userid"] = userId;
+  if (!userId) throw new Error("No Filevine user id is saved, and Filevine didn't return one for this token.");
+  const headers: Record<string, string> = {
+    Authorization: `Bearer ${token}`, Accept: "application/json", "x-fv-orgid": orgId, "x-fv-userid": userId,
+  };
   return async <T = any>(path: string): Promise<{ status: number; data: T | null }> => {
     try {
       const r = await axios.get(`${API}/fv-app/v2${path}`, { timeout: 30_000, headers });
