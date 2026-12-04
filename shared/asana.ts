@@ -68,3 +68,25 @@ export function sortTasks(rows: AsanaTask[]): AsanaTask[] {
 
 /** Open and due before `today` (a Pacific YYYY-MM-DD). */
 export const isOverdue = (t: AsanaTask, today: string) => !t.completed && !!t.due && t.due < today;
+
+/**
+ * The people the Asana tab tracks: the active marketing team, as named by the
+ * team's lead. Asana spells some names differently, so each lists the spellings
+ * that count as them. Edit this list when someone joins or leaves.
+ */
+export const TRACKED_PEOPLE: { name: string; aliases: string[] }[] = [
+  { name: "Cyber Bayasbas", aliases: ["Cyber Biasbas"] },
+  { name: "Faye Ringor", aliases: [] },
+  { name: "Mario Alaniz", aliases: [] },
+  { name: "Perla Reyes", aliases: [] },
+  { name: "Christina Gonzales", aliases: [] },
+  { name: "Rodrigo Villasana", aliases: [] },
+  { name: "Nina Sioson", aliases: [] },
+  { name: "Rupert Musni", aliases: [] },
+];
+
+const norm = (s: string) => s.trim().toLowerCase().replace(/\s+/g, " ");
+const TRACKED_BY_NAME = new Map(TRACKED_PEOPLE.flatMap((p) => [p.name, ...p.aliases].map((n) => [norm(n), p.name] as const)));
+
+/** The tracked person an Asana assignee is, by name or alias, or null if not tracked. */
+export const trackedPerson = (assignee: string): string | null => (assignee ? TRACKED_BY_NAME.get(norm(assignee)) ?? null : null);
