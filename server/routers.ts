@@ -137,7 +137,7 @@ import { getDigitalMarketingReport } from "./digitalMarketing";
 import { getDigitalAudit, getSourceDirectory } from "./digitalAudit";
 import { explainSheetNames } from "./sheetNames";
 import { getSignupSheet } from "./signupSheet";
-import { getAsanaBoard } from "./asana";
+import { getAsanaBoard, syncAsana, asanaStatus, saveAsana, testAsana, clearAsanaToken } from "./asana";
 import { getFlfReconciliation } from "./flfAudit";
 import { getSourceMapView, saveSourceMap } from "./flfSignups";
 import { listLocks, lockMonth, readSnapshot, unlockMonth, wholeMonthOf } from "./monthLock";
@@ -332,6 +332,14 @@ export const appRouter = router({
       .mutation(({ ctx, input }) => { superOnly(ctx); return saveFilevine(input); }),
     testFilevine: protectedProcedure.mutation(({ ctx }) => { superOnly(ctx); return testFilevine(); }),
     disconnectFilevine: protectedProcedure.mutation(({ ctx }) => { superOnly(ctx); return disconnectFilevine(); }),
+    // Asana (the Marketing board on the Digital Marketing Report): super admin only; the token never comes back out.
+    asanaStatus: protectedProcedure.query(({ ctx }) => { superOnly(ctx); return asanaStatus(); }),
+    saveAsana: protectedProcedure
+      .input(z.object({ token: z.string().max(400).nullish(), projectId: z.string().max(40).nullish() }))
+      .mutation(({ ctx, input }) => { superOnly(ctx); return saveAsana(input); }),
+    testAsana: protectedProcedure.mutation(({ ctx }) => { superOnly(ctx); return testAsana(); }),
+    syncAsana: protectedProcedure.mutation(({ ctx }) => { superOnly(ctx); return syncAsana("manual"); }),
+    clearAsanaToken: protectedProcedure.mutation(({ ctx }) => { superOnly(ctx); return clearAsanaToken(); }),
     // Google service account for reading sheets kept private to farahilaw.com: super admin only; the key never comes back out.
     googleSheetsAccount: protectedProcedure.query(({ ctx }) => { superOnly(ctx); return googleSheetsAccountStatus(); }),
     saveGoogleSheetsAccount: protectedProcedure
@@ -1013,6 +1021,8 @@ export const appRouter = router({
       asanaBoard: marketingProcedure
         .input(z.object({ fresh: z.boolean().default(false) }))
         .query(({ input }) => getAsanaBoard({ fresh: input.fresh })),
+      // The tab's "Sync now": fetches the board from Asana and reports how it went.
+      asanaSync: marketingProcedure.mutation(() => syncAsana("manual")),
       // The FLF sheet vs Lead Docket for a month: missing in Lead Docket, missing from the sheet, and differences (flfAudit.ts).
       flfReconcile: marketingProcedure
         .input(z.object({ month, digital: z.boolean().default(false) }))
