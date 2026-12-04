@@ -25,6 +25,7 @@ import { isIntakeOnly } from "@shared/permissions";
 import { runDueJobs } from "../dataSync";
 import { syncRepPhotosIfDue } from "../repPhotos";
 import { syncFacilityLogosIfDue } from "../facilityLogos";
+import { syncAsanaIfDue } from "../asana";
 import { backfillFrRepsOnce, ensureFrRepColumn } from "../facilityReps";
 // Note: RingCentral auto-connect via JWT has been removed.
 // Agents now log in to RingCentral directly through the embedded widget UI.
@@ -128,10 +129,12 @@ function startDataSyncSchedule() {
     void syncRepPhotosIfDue();
     // The top partners' logos, once a day for newcomers (it never throws).
     void syncFacilityLogosIfDue();
+    // The Asana Marketing board, every 10 minutes (it never throws).
+    void syncAsanaIfDue();
   };
   setTimeout(tick, 2 * 60 * 1000);      // shortly after boot, once the server has settled
   setInterval(tick, CHECK_MS);
-  console.log("[dataSync] Lead Docket and Google Sheets sync every 5 min (checked every minute).");
+  console.log("[dataSync] Lead Docket and Google Sheets sync every 5 min, Asana every 10 (checked every minute).");
 }
 
 // ─── Background: auto-sync RingCentral calls every few minutes ───────────────
