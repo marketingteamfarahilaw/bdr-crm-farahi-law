@@ -10,6 +10,7 @@
 import { useState } from "react";
 import { ExternalLink, Loader2, RefreshCw } from "lucide-react";
 import { formatDistanceToNow } from "date-fns";
+import { toast } from "sonner";
 import { trpc } from "@/lib/trpc";
 import { pacificToday } from "@/lib/pacificPeriods";
 import { TRACKED_PEOPLE, isOverdue, trackedPerson, type AsanaTask } from "@shared/asana";
@@ -29,19 +30,19 @@ const LATE = { color: "var(--destructive, #c0392b)", fontWeight: 600 } as const;
 export function AsanaTab() {
   const utils = trpc.useUtils();
   const q = trpc.marketing.asanaBoard.useQuery({ fresh: false }, { staleTime: 60_000 });
-  const [refreshing, setRefreshing] = useState(false);
   const [show, setShow] = useState<Show>("open");
   const [scope, setScope] = useState<Scope>("team");
   const [who, setWho] = useState("");
   const [search, setSearch] = useState("");
 
-  const refresh = async () => {
-    setRefreshing(true);
-    try {
-      const fresh = await utils.marketing.asanaBoard.fetch({ fresh: true });
-      utils.marketing.asanaBoard.setData({ fresh: false }, fresh);
-    } finally { setRefreshing(false); }
-  };
+  const sync = trpc.marketing.asanaSync.useMutation({
+    onSuccess: async (r) => {
+      if (r.ok) toast.success(`Synced with Asana — ${r.tasks} task${r.tasks === 1 ? "" : "s"}.`);
+      else toast.error(`Asana sync failed: ${r.error}`);
+      await utils.marketing.asanaBoard.invalidate();
+    },
+    onError: (e) => toast.error(e.message),
+  });
 
   if (q.isError) return <LoadError what="the Asana Marketing board" message={q.error.message} onRetry={() => q.refetch()} />;
   if (!q.data) return <div className="sr-skel" style={{ height: 320 }} />;
@@ -51,7 +52,7 @@ export function AsanaTab() {
     return (
       <div className="sr-panel">
         <div className="sr-panel-h"><div className="sr-ttl"><h2>Asana — Marketing board</h2></div></div>
-        <p className="sr-nil">Asana isn't connected yet: the server has no ASANA_TOKEN. Ask the CRM owner to add it.</p>
+        <p className="sr-nil">Asana isn't connected yet. A super admin can add the token in Settings → Asana.</p>
       </div>
     );
   }
@@ -105,13 +106,19 @@ export function AsanaTab() {
               <button className={scope === "everyone" ? "on" : ""} onClick={() => pickScope("everyone")}>Everyone</button>
             </div>
             {d.project?.url && <a className="sr-btn2" href={d.project.url} target="_blank" rel="noreferrer"><ExternalLink /> Open in Asana</a>}
-            <button className="sr-btn2" onClick={() => void refresh()} disabled={refreshing}>{refreshing ? <Loader2 className="sr-spin" /> : <RefreshCw />} Refresh</button>
+            <button className="sr-btn2" onClick={() => sync.mutate()} disabled={sync.isPending}>{sync.isPending ? <Loader2 className="sr-spin" /> : <RefreshCw />} Sync now</button>
           </div>
         </div>
         <p className="sr-sub">
-          Live from Asana, read {d.fetchedAt ? formatDistanceToNow(new Date(d.fetchedAt), { addSuffix: true }) : "just now"}. Open tasks and those
+          Synced from Asana {d.fetchedAt ? formatDistanceToNow(new Date(d.fetchedAt), { addSuffix: true }) : "just now"}, automatically every {d.intervalMinutes} minutes
+          {d.nextSyncAt && <> (next {formatDistanceToNow(new Date(d.nextSyncAt), { addSuffix: true })})</>}. Open tasks and those
           completed in the last {d.doneWithinDays} days{scope === "team" ? ", for the tracked team only" : ", everyone on the board"}. Read-only here — edit tasks in Asana.
         </p>
+        {d.lastSync && !d.lastSync.ok && (
+          <p className="sr-sub" style={{ color: "var(--destructive, #c0392b)" }}>
+            The last sync, {formatDistanceToNow(new Date(d.lastSync.at), { addSuffix: true })}, failed: {d.lastSync.error} Showing the last good copy.
+          </p>
+        )}
         <div className="dm-kpis">
           <div className="dm-kpi hl"><b>{fmt(open.length)}</b><span>Open tasks</span></div>
           <div className="dm-kpi"><b>{fmt(overdue.length)}</b><span>Overdue</span></div>
