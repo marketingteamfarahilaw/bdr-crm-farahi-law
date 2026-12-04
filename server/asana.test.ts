@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isOverdue, shapeTask, sortTasks } from "@shared/asana";
+import { isOverdue, shapeTask, sortTasks, trackedPerson } from "@shared/asana";
 
 const PID = "123";
 
@@ -33,5 +33,14 @@ describe("sortTasks / isOverdue", () => {
     expect(isOverdue({ ...base, due: "2026-12-04" }, "2026-12-04")).toBe(false);
     expect(isOverdue({ ...base, due: "2026-12-03", completed: true }, "2026-12-04")).toBe(false);
     expect(isOverdue({ ...base, due: "" }, "2026-12-04")).toBe(false);
+  });
+});
+
+describe("trackedPerson", () => {
+  it("matches names and Asana's spellings, ignoring case and spacing", () => {
+    expect(trackedPerson("Faye Ringor")).toBe("Faye Ringor");
+    expect(trackedPerson("cyber  biasbas")).toBe("Cyber Bayasbas");
+    expect(trackedPerson("Someone Else")).toBeNull();
+    expect(trackedPerson("")).toBeNull();
   });
 });
