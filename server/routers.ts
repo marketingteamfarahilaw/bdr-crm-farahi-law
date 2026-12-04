@@ -137,6 +137,7 @@ import { getDigitalMarketingReport } from "./digitalMarketing";
 import { getDigitalAudit, getSourceDirectory } from "./digitalAudit";
 import { explainSheetNames } from "./sheetNames";
 import { getSignupSheet } from "./signupSheet";
+import { getAsanaBoard } from "./asana";
 import { getFlfReconciliation } from "./flfAudit";
 import { getSourceMapView, saveSourceMap } from "./flfSignups";
 import { listLocks, lockMonth, readSnapshot, unlockMonth, wholeMonthOf } from "./monthLock";
@@ -1008,6 +1009,10 @@ export const appRouter = router({
       signupSheet: marketingProcedure
         .input(z.object({ fresh: z.boolean().default(false) }))
         .query(({ ctx, input }) => getSignupSheet({ fresh: input.fresh, caseFacts: marketingCaseFacts(ctx.user.role) })),
+      // The Asana Marketing board, read-only, for the report's "Asana" tab (asana.ts).
+      asanaBoard: marketingProcedure
+        .input(z.object({ fresh: z.boolean().default(false) }))
+        .query(({ input }) => getAsanaBoard({ fresh: input.fresh })),
       // The FLF sheet vs Lead Docket for a month: missing in Lead Docket, missing from the sheet, and differences (flfAudit.ts).
       flfReconcile: marketingProcedure
         .input(z.object({ month, digital: z.boolean().default(false) }))
