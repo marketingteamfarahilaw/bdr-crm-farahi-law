@@ -6,7 +6,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useAuth } from "@/_core/hooks/useAuth";
 import { canAssignRoles, canManage } from "@shared/permissions";
-import { Palette, Upload, Trash2, Save, Loader2, Image as ImageIcon, Moon, Sun, Lock, Sparkles, CheckCircle2, MapPin, Copy, Download, RotateCw, Scale, FileSpreadsheet, XCircle } from "lucide-react";
+import { Palette, Upload, Trash2, Save, Loader2, Image as ImageIcon, Moon, Sun, Lock, Sparkles, CheckCircle2, MapPin, Copy, Download, RotateCw, Scale, FileSpreadsheet, XCircle, ListChecks, RefreshCw } from "lucide-react";
+import { formatDistanceToNow } from "date-fns";
 import { DEFAULT_LOGO } from "@/hooks/useBranding";
 import { DataSyncPanel } from "@/components/DataSyncPanel";
 import { SystemHealthCard } from "@/components/SystemHealth";
@@ -435,6 +436,7 @@ function BrandingSettings() {
       {canAssignRoles(user?.role) && <ClaudeCard />}
       {canAssignRoles(user?.role) && <TimeeroCard />}
       {canAssignRoles(user?.role) && <FilevineCard />}
+      {canAssignRoles(user?.role) && <AsanaCard />}
       {canAssignRoles(user?.role) && <GoogleSheetsCard />}
 
       {!isManager && (
@@ -758,6 +760,114 @@ function FilevineCard() {
         <Button size="sm" variant="outline" className="border-border" disabled={busy} onClick={() => test.mutate()}>
           {test.isPending ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : null} Test connection
         </Button>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Asana — the Marketing board behind the Digital Marketing Report's Asana tab
+ * (server/asana.ts). The token is tested before it's saved, stored encrypted,
+ * and never shown again; a token saved here wins over ASANA_TOKEN on the server.
+ */
+function AsanaCard() {
+  const utils = trpc.useUtils();
+  const status = trpc.settings.asanaStatus.useQuery(undefined, { refetchInterval: 60_000 });
+  const [token, setToken] = useState("");
+  const [project, setProject] = useState("");
+  const refresh = () => Promise.all([utils.settings.asanaStatus.invalidate(), utils.marketing.asanaBoard.invalidate()]);
+  const save = trpc.settings.saveAsana.useMutation({
+    onSuccess: (r) => {
+      if (!r.ok) return void toast.error(r.error);
+      if (r.syncError) toast.warning(`Saved — "${r.project}" is reachable, but the sync failed: ${r.syncError}`);
+      else toast.success(`Saved — synced ${r.tasks} task${r.tasks === 1 ? "" : "s"} from "${r.project}".`);
+      setToken(""); setProject("");
+      void refresh();
+    },
+    onError: (e) => toast.error(e.message),
+  });
+  const test = trpc.settings.testAsana.useMutation({
+    onSuccess: (r) => (r.ok ? toast.success(`Asana answered — the token can see "${r.project}".`) : toast.error(r.error)),
+    onError: (e) => toast.error(e.message),
+  });
+  const sync = trpc.settings.syncAsana.useMutation({
+    onSuccess: (r) => { r.ok ? toast.success(`Synced ${r.tasks} task${r.tasks === 1 ? "" : "s"} from Asana.`) : toast.error(`Sync failed: ${r.error}`); void refresh(); },
+    onError: (e) => toast.error(e.message),
+  });
+  const clear = trpc.settings.clearAsanaToken.useMutation({
+    onSuccess: () => { toast.success("Token removed from Settings."); void refresh(); },
+    onError: (e) => toast.error(e.message),
+  });
+  const s = status.data;
+  const busy = save.isPending || test.isPending || sync.isPending || clear.isPending;
+  const last = s?.lastSync;
+
+  return (
+    <div className="rounded-2xl border border-border bg-card p-5 shadow-sm mb-6">
+      <div className="flex items-center gap-2 mb-1">
+        <span className="w-7 h-7 rounded-lg bg-primary/10 text-primary flex items-center justify-center"><ListChecks className="w-4 h-4" /></span>
+        <div className="text-sm font-semibold text-foreground">Asana — Marketing board</div>
+        {s?.connected && (
+          <span className="ml-auto inline-flex items-center gap-1 text-xs font-medium text-emerald-600 dark:text-emerald-400">
+            <CheckCircle2 className="w-3.5 h-3.5" /> Connected · token ending {s.tokenTail} {s.source === "server" ? "(from the server)" : "(saved here)"}
+          </span>
+        )}
+      </div>
+      <p className="text-xs text-muted-foreground mb-4">
+        Feeds the Asana tab on the Digital Marketing Report. Paste a personal access token from Asana → Settings → Apps → Developer apps
+        (Personal access tokens); its owner must be on the board. It's tested before it's saved, stored encrypted and never shown again.
+        The board syncs automatically every {s?.intervalMinutes ?? 10} minutes.
+      </p>
+
+      <form className="flex flex-col gap-2 max-w-xl" onSubmit={(e) => {
+        e.preventDefault();
+        if (!token.trim() && !project.trim()) return;
+        save.mutate({ token: token.trim() || undefined, projectId: project.trim() || undefined });
+      }}>
+        <Input type="password" autoComplete="new-password" spellCheck={false} value={token} onChange={(e) => setToken(e.target.value)}
+          placeholder={s?.connected ? "Paste a new token to replace it" : "Asana personal access token"} aria-label="Asana token" className="bg-card border-border" />
+        <div className="flex flex-wrap items-center gap-2">
+          <Input inputMode="numeric" spellCheck={false} value={project} onChange={(e) => setProject(e.target.value)}
+            placeholder={`Board (project) id — now ${s?.projectId ?? "…"}`} aria-label="Asana project id" className="bg-card border-border max-w-xs" />
+          <Button type="submit" size="sm" className="gap-1.5" disabled={(!token.trim() && !project.trim()) || busy}>
+            {save.isPending ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
+            {s?.connected ? "Test & save" : "Connect"}
+          </Button>
+        </div>
+        <p className="text-xs text-muted-foreground">
+          Board: <b>{s?.projectName ?? s?.projectId ?? "…"}</b>{s?.projectFromSettings && (
+            <> · <button type="button" className="underline" disabled={busy} onClick={() => save.mutate({ projectId: null })}>use the default board</button></>
+          )}. The id is the long number in the board's Asana link.
+        </p>
+      </form>
+
+      {s?.connected && (
+        <>
+          <div className="flex flex-wrap items-center gap-2 mt-3">
+            <Button size="sm" variant="outline" className="gap-1.5 border-border" disabled={busy} onClick={() => sync.mutate()}>
+              {sync.isPending ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />} Sync now
+            </Button>
+            <Button size="sm" variant="outline" className="border-border" disabled={busy} onClick={() => test.mutate()}>
+              {test.isPending ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : null} Test
+            </Button>
+            {s.source === "settings" && (
+              <Button size="sm" variant="outline" className="gap-1.5 border-border" disabled={busy}
+                onClick={() => { if (confirm(s.hasServerToken ? "Remove the token saved here? The server's ASANA_TOKEN will be used instead." : "Remove the token? The Asana tab stops syncing until a new one is saved.")) clear.mutate(); }}>
+                <Trash2 className="w-3.5 h-3.5" /> Remove token
+              </Button>
+            )}
+          </div>
+          <p className="text-xs text-muted-foreground mt-3">
+            {last ? (
+              <>
+                {last.ok
+                  ? <>Last sync {formatDistanceToNow(new Date(last.at), { addSuffix: true })} ({last.trigger === "auto" ? "automatic" : "manual"}): {last.tasks} tasks.</>
+                  : <span className="text-destructive">Last sync {formatDistanceToNow(new Date(last.at), { addSuffix: true })} failed: {last.error}</span>}
+                {s.nextSyncAt && <> Next automatic sync {formatDistanceToNow(new Date(s.nextSyncAt), { addSuffix: true })}.</>}
+              </>
+            ) : "Not synced since the server last started — the first automatic sync runs within a couple of minutes."}
+          </p>
+        </>
       )}
     </div>
   );
